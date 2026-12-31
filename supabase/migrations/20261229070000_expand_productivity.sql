@@ -5,6 +5,9 @@ ALTER TABLE public.tasks
   ADD COLUMN IF NOT EXISTS estimated_minutes integer NOT NULL DEFAULT 30
     CHECK (estimated_minutes BETWEEN 5 AND 1440);
 
+ALTER TABLE public.projects
+  ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'General';
+
 ALTER TABLE public.notes
   ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'General',
   ADD COLUMN IF NOT EXISTS project_id uuid REFERENCES public.projects(id) ON DELETE SET NULL;
