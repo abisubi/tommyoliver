@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tommyoliver.app/sitemap.xml

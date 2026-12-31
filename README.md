@@ -16,6 +16,15 @@ Tommy Oliver is a private productivity workspace built with React, TypeScript, V
 
 The OpenAI key must stay in Supabase Function secrets. Never add it to `.env.local`, frontend code, or Git.
 
+## Security and launch checklist
+
+- `VITE_SUPABASE_ANON_KEY` is the public Supabase client key; it is safe to ship only because every table has RLS. Never put a Supabase service-role key, OpenAI key, or private credential in `VITE_*` variables.
+- Configure `VITE_SITE_URL` and replace the placeholder domain in `public/sitemap.xml` and `public/robots.txt` before launch.
+- The included `_headers` enables HSTS, clickjacking protection, MIME sniffing protection, a restrictive content policy, and reduced browser permissions. The `_redirects` file redirects HTTP requests to HTTPS on hosts that support Netlify-style redirects.
+- Analytics is opt-in through the cookie consent banner and loads only when `VITE_ANALYTICS_DOMAIN` is configured.
+- The social preview and favicon are SVG assets. No raster images are currently used, so there are no uncompressed content images or missing image alt attributes.
+- Run `npm run build` and audit the deployed site with Lighthouse before launch. Fix any hosting-specific CSP or redirect warnings reported by the deployment platform.
+
 ## Version control
 
 The project is linked to `https://github.com/abisubi/tommyoliver.git`. Before saving a change:

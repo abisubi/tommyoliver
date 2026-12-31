@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Zap } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { Link } from 'react-router-dom';
 
 export function AuthPage() {
   const { signIn, signUp, resetPassword } = useAuth();
@@ -8,6 +9,7 @@ export function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [website, setWebsite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -16,11 +18,16 @@ export function AuthPage() {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (website) return;
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     setBusy(true);
     const message =
       mode === 'signin'
-        ? await signIn(email, password)
-        : await signUp(email, password, displayName);
+        ? await signIn(email.trim(), password)
+        : await signUp(email.trim(), password, displayName);
     setBusy(false);
     if (message) setError(message);
   };
@@ -63,6 +70,14 @@ export function AuthPage() {
         </div>
 
         <form onSubmit={submit} className="mt-8 space-y-4">
+          <input
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="absolute -left-[9999px] h-px w-px opacity-0"
+          />
           {mode === 'signup' && (
             <input
               type="text"
@@ -136,6 +151,9 @@ export function AuthPage() {
               : 'Already have an account? Sign in'}
           </button>
         </div>
+        <p className="mt-6 text-center text-xs leading-relaxed text-ink-faint">
+          By continuing, you agree to our <Link to="/terms" className="text-accent hover:underline">Terms</Link> and acknowledge our <Link to="/privacy" className="text-accent hover:underline">Privacy Policy</Link>.
+        </p>
       </div>
     </div>
   );

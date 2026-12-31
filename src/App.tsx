@@ -14,6 +14,10 @@ import { NotesPage } from '@/pages/NotesPage';
 import { AssistantPage } from '@/pages/AssistantPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { LegalPage } from '@/pages/LegalPage';
+import { NotFoundPage } from '@/pages/NotFoundPage';
+import { CookieConsent } from '@/components/CookieConsent';
+import { SeoMeta } from '@/components/SeoMeta';
 
 function ProtectedRoutes() {
   const { session, loading } = useAuth();
@@ -30,6 +34,8 @@ function ProtectedRoutes() {
     return (
       <Routes>
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+        <Route path="/terms" element={<LegalPage kind="terms" />} />
         <Route path="*" element={<AuthPage />} />
       </Routes>
     );
@@ -48,7 +54,9 @@ function ProtectedRoutes() {
         <Route path="/assistant" element={<AssistantPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<DashboardPage />} />
+        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+        <Route path="/terms" element={<LegalPage kind="terms" />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   );
@@ -58,7 +66,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <SeoMeta />
         <ProtectedRoutes />
+        <CookieConsent />
       </AuthProvider>
     </BrowserRouter>
   );
