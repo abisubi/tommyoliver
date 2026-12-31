@@ -1,118 +1,22 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ChevronLeft, ChevronRight, Clock, Plus, Trash2, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
-import { sampleEvents } from '@/data/samples';
+import { supabase } from '@/lib/supabase';
+import { isoToday } from '@/lib/date';
 
-const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-// January 2026 starts on a Thursday (offset 3 from Monday)
-const cells = Array.from({ length: 35 }, (_, i) => i - 2);
-
-const kindStyles = {
-  work: 'bg-accent/15 text-accent border-accent/25',
-  personal: 'bg-pink-400/15 text-pink-300 border-pink-400/25',
-  health: 'bg-sky-400/15 text-sky-300 border-sky-400/25',
-} as const;
+type EventRow = { id: string; title: string; event_date: string; start_time: string | null; end_time: string | null; kind: 'work' | 'personal' | 'health' };
+type Draft = { title: string; date: string; start: string; end: string; kind: EventRow['kind'] };
+const kindStyles = { work: 'bg-accent/15 text-accent border-accent/25', personal: 'bg-pink-400/15 text-pink-300 border-pink-400/25', health: 'bg-sky-400/15 text-sky-300 border-sky-400/25' } as const;
+const emptyDraft: Draft = { title: '', date: isoToday(), start: '09:00', end: '10:00', kind: 'work' };
 
 export function CalendarPage() {
-  const upcoming = [...sampleEvents].sort((a, b) => a.day - b.day).slice(0, 4);
-
-  return (
-    <div className="animate-fade-up">
-      <PageHeader
-        title="Calendar"
-        subtitle="January 2026 — 7 events scheduled."
-        actions={
-          <div className="flex items-center gap-2">
-            <button className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.08] text-ink-muted transition-colors hover:border-accent/30 hover:text-accent">
-              <ChevronLeft size={16} />
-            </button>
-            <button className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.08] text-ink-muted transition-colors hover:border-accent/30 hover:text-accent">
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        }
-      />
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
-          <div className="mb-4 grid grid-cols-7 gap-1 text-center text-xs font-medium uppercase tracking-wider text-ink-faint">
-            {daysOfWeek.map((d) => (
-              <span key={d}>{d}</span>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 gap-1">
-            {cells.map((day, i) => {
-              const isValid = day >= 1 && day <= 31;
-              const dayEvents = sampleEvents.filter((e) => e.day === day);
-              const isToday = day === 30;
-              return (
-                <div
-                  key={i}
-                  className={`flex min-h-[84px] flex-col rounded-lg border p-1.5 transition-colors duration-200 ${
-                    isValid
-                      ? isToday
-                        ? 'border-accent/40 bg-accent/[0.07]'
-                        : 'border-white/[0.05] bg-white/[0.02] hover:border-white/[0.12]'
-                      : 'border-transparent'
-                  }`}
-                >
-                  {isValid && (
-                    <>
-                      <span
-                        className={`mb-1 text-xs font-medium ${
-                          isToday ? 'text-accent' : 'text-ink-muted'
-                        }`}
-                      >
-                        {day}
-                      </span>
-                      <div className="space-y-1">
-                        {dayEvents.map((e) => (
-                          <span
-                            key={e.id}
-                            className={`block truncate rounded px-1.5 py-0.5 text-[10px] font-medium ${kindStyles[e.kind]}`}
-                            title={`${e.title} — ${e.time}`}
-                          >
-                            {e.title}
-                          </span>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card className="p-6">
-          <h2 className="mb-5 flex items-center gap-2 font-display text-lg font-semibold text-ink">
-            <Clock size={17} className="text-accent" />
-            Upcoming
-          </h2>
-          <ul className="space-y-4">
-            {upcoming.map((event) => (
-              <li key={event.id} className="flex gap-3">
-                <div
-                  className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border ${kindStyles[event.kind]}`}
-                >
-                  <span className="text-[9px] font-semibold uppercase">{event.month}</span>
-                  <span className="font-display text-sm font-semibold">{event.day}</span>
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-ink">{event.title}</p>
-                  <p className="mt-0.5 text-xs text-ink-faint">
-                    {event.time} · {event.kind === 'work' ? 'Work' : event.kind === 'health' ? 'Health' : 'Personal'}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <button className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-medium text-accent transition-colors duration-200 hover:bg-accent/20">
-            <CalendarDays size={15} />
-            Add event
-          </button>
-        </Card>
-      </div>
-    </div>
-  );
+  const [month, setMonth] = useState(() => new Date(`${isoToday()}T12:00:00`)); const [events, setEvents] = useState<EventRow[]>([]); const [open, setOpen] = useState(false); const [draft, setDraft] = useState<Draft>(emptyDraft); const [error, setError] = useState<string | null>(null);
+  const year = month.getFullYear(); const monthIndex = month.getMonth(); const first = new Date(year, monthIndex, 1); const daysInMonth = new Date(year, monthIndex + 1, 0).getDate(); const offset = (first.getDay() + 6) % 7; const cells = Array.from({ length: Math.ceil((offset + daysInMonth) / 7) * 7 }, (_, i) => i - offset + 1);
+  const load = async () => { const from = `${year}-${String(monthIndex + 1).padStart(2, '0')}-01`; const to = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`; const { data, error: queryError } = await supabase.from('events').select('id,title,event_date,start_time,end_time,kind').gte('event_date', from).lte('event_date', to).order('event_date').order('start_time'); if (queryError) setError(queryError.message); else setEvents(data ?? []); };
+  useEffect(() => { void load(); }, [year, monthIndex]);
+  const upcoming = useMemo(() => [...events].filter((event) => event.event_date >= isoToday()).slice(0, 6), [events]);
+  const addEvent = async (event: FormEvent) => { event.preventDefault(); if (!draft.title.trim()) return; const { error: insertError } = await supabase.from('events').insert({ title: draft.title.trim(), event_date: draft.date, start_time: draft.start, end_time: draft.end, kind: draft.kind }); if (insertError) setError(insertError.message); else { setOpen(false); await load(); } };
+  const remove = async (id: string) => { if (!window.confirm('Delete this event?')) return; const { error: deleteError } = await supabase.from('events').delete().eq('id', id); if (deleteError) setError(deleteError.message); else await load(); };
+  return <div className="animate-fade-up"><PageHeader title="Calendar" subtitle={`${month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} · ${events.length} events`} actions={<button onClick={() => { setDraft({ ...emptyDraft, date: isoToday() }); setOpen(true); }} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow"><Plus size={16} />Add event</button>} />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="grid gap-6 lg:grid-cols-3"><Card className="p-5 lg:col-span-2"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><button onClick={() => setMonth(new Date(year, monthIndex - 1, 1))} className="rounded-xl border border-white/[0.08] p-2 text-ink-muted hover:text-accent"><ChevronLeft size={16} /></button><button onClick={() => setMonth(new Date(`${isoToday()}T12:00:00`))} className="rounded-xl border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs text-accent">Today</button><button onClick={() => setMonth(new Date(year, monthIndex + 1, 1))} className="rounded-xl border border-white/[0.08] p-2 text-ink-muted hover:text-accent"><ChevronRight size={16} /></button></div><span className="font-display font-semibold text-ink">{month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span></div><div className="mb-4 grid grid-cols-7 gap-1 text-center text-xs font-medium uppercase tracking-wider text-ink-faint">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div><div className="grid grid-cols-7 gap-1">{cells.map((day, index) => { const valid = day >= 1 && day <= daysInMonth; const date = valid ? `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}` : ''; const dayEvents = events.filter((item) => item.event_date === date); const today = date === isoToday(); return <div key={index} className={`min-h-[86px] rounded-lg border p-1.5 ${valid ? today ? 'border-accent/40 bg-accent/[0.07]' : 'border-white/[0.05] bg-white/[0.02]' : 'border-transparent'}`}>{valid && <><span className={`mb-1 block text-xs ${today ? 'font-semibold text-accent' : 'text-ink-muted'}`}>{day}</span><div className="space-y-1">{dayEvents.map((item) => <button key={item.id} onClick={() => void remove(item.id)} title="Click to delete" className={`block w-full truncate rounded border px-1.5 py-0.5 text-left text-[10px] font-medium ${kindStyles[item.kind]}`}>{item.title}</button>)}</div></>}</div>; })}</div></Card><Card className="p-6"><h2 className="mb-5 flex items-center gap-2 font-display text-lg font-semibold text-ink"><Clock size={17} className="text-accent" />Upcoming</h2><ul className="space-y-4">{upcoming.map((event) => <li key={event.id} className="flex gap-3"><div className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border ${kindStyles[event.kind]}`}><span className="text-[9px] font-semibold uppercase">{new Date(`${event.event_date}T12:00:00`).toLocaleDateString('en-US', { month: 'short' })}</span><span className="font-display text-sm font-semibold">{new Date(`${event.event_date}T12:00:00`).getDate()}</span></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{event.title}</p><p className="mt-0.5 text-xs text-ink-faint">{event.start_time?.slice(0, 5) ?? 'All day'} · {event.kind}</p></div><button onClick={() => void remove(event.id)} className="text-ink-faint hover:text-red-300"><Trash2 size={14} /></button></li>)}</ul>{upcoming.length === 0 && <p className="text-sm text-ink-faint">No upcoming events.</p>}</Card></div>{open && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true"><Card className="w-full max-w-lg p-6"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-lg font-semibold text-ink">Add event</h2><button onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink"><X size={18} /></button></div><form onSubmit={addEvent} className="space-y-4"><input autoFocus required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Event title" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><div className="grid grid-cols-3 gap-3"><input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /><input type="time" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /><input type="time" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /></div><select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as Draft['kind'] })} className="w-full rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="work">Work</option><option value="personal">Personal</option><option value="health">Health</option></select>{error && <p className="text-sm text-red-300">{error}</p>}<button className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-navy-deep">Add event</button></form></Card></div>}</div>;
 }

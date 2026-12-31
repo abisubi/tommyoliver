@@ -1,131 +1,66 @@
-import { useState } from 'react';
-import { CheckCircle2, Circle, ListFilter, Plus, Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CheckCircle2, Circle, KanbanSquare, List, ListFilter, Plus, Search, Trash2, X } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { sampleProjects, sampleTasks } from '@/data/samples';
-import type { TaskPriority } from '@/types';
+import { supabase } from '@/lib/supabase';
+import { isOverdue, isoToday, toDisplayDate } from '@/lib/date';
+import type { Project, Subtask, Task, TaskPriority } from '@/types';
 
-const priorityBadge: Record<TaskPriority, { label: string; tone: 'amber' | 'blue' | 'neutral' }> = {
-  high: { label: 'High', tone: 'amber' },
-  medium: { label: 'Medium', tone: 'blue' },
-  low: { label: 'Low', tone: 'neutral' },
-};
-
-type StatusFilter = 'today' | 'upcoming' | 'all' | 'done';
+const priorityBadge: Record<TaskPriority, { label: string; tone: 'amber' | 'blue' | 'neutral' }> = { high: { label: 'High', tone: 'amber' }, medium: { label: 'Medium', tone: 'blue' }, low: { label: 'Low', tone: 'neutral' } };
+const statuses = [{ key: 'todo', label: 'To do' }, { key: 'in_progress', label: 'In progress' }, { key: 'done', label: 'Done' }] as const;
+type StatusFilter = 'today' | 'upcoming' | 'all' | 'done' | 'overdue';
+type Draft = { title: string; description: string; projectId: string; priority: TaskPriority; status: 'todo' | 'in_progress' | 'done'; dueDate: string; recurrenceRule: string; estimatedMinutes: number; subtasks: string };
+const emptyDraft: Draft = { title: '', description: '', projectId: '', priority: 'medium', status: 'todo', dueDate: '', recurrenceRule: '', estimatedMinutes: 30, subtasks: '' };
 
 export function TasksPage() {
-  const [tasks, setTasks] = useState(sampleTasks);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [projectFilter, setProjectFilter] = useState('all');
   const [query, setQuery] = useState('');
+  const [view, setView] = useState<'list' | 'kanban'>('list');
+  const [open, setOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const toggleTask = (id: string) =>
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  const load = async () => {
+    const [{ data: taskRows, error: taskError }, { data: projectRows }, { data: subtaskRows }] = await Promise.all([
+      supabase.from('tasks').select('*').order('due_date', { ascending: true, nullsFirst: false }).order('position'),
+      supabase.from('projects').select('*').order('name'),
+      supabase.from('subtasks').select('*').order('position'),
+    ]);
+    if (taskError) { setError(taskError.message); return; }
+    setTasks((taskRows ?? []).map((t) => ({ id: t.id, title: t.title, projectId: t.project_id ?? '', done: t.status === 'done', priority: t.priority, dueDate: t.due_date ?? '', tags: [], description: t.description, status: t.status, recurrenceRule: t.recurrence_rule, estimatedMinutes: t.estimated_minutes }))); setProjects((projectRows ?? []).map((p) => ({ id: p.id, name: p.name, description: p.description ?? '', status: p.status, color: p.color, progress: p.progress, dueDate: p.due_date ?? '', taskCount: { done: 0, total: 0 } }))); setSubtasks((subtaskRows ?? []).map((s) => ({ id: s.id, taskId: s.task_id, title: s.title, isDone: s.is_done })));
+  };
+  useEffect(() => { void load(); }, []);
+  const filtered = useMemo(() => tasks.filter((task) => {
+    const matchesStatus = status === 'all' || (status === 'done' && task.done) || (status === 'today' && !task.done && task.dueDate === isoToday()) || (status === 'upcoming' && !task.done && task.dueDate > isoToday()) || (status === 'overdue' && isOverdue(task.dueDate, task.done));
+    const text = `${task.title} ${task.description ?? ''}`.toLowerCase();
+    return matchesStatus && (projectFilter === 'all' || task.projectId === projectFilter) && text.includes(query.toLowerCase());
+  }), [projectFilter, query, status, tasks]);
+  const startNew = () => { setEditingId(null); setDraft(emptyDraft); setError(null); setOpen(true); };
+  const edit = (task: Task) => { setEditingId(task.id); setDraft({ title: task.title, description: task.description ?? '', projectId: task.projectId, priority: task.priority, status: task.status ?? (task.done ? 'done' : 'todo'), dueDate: task.dueDate, recurrenceRule: task.recurrenceRule ?? '', estimatedMinutes: task.estimatedMinutes ?? 30, subtasks: subtasks.filter((s) => s.taskId === task.id).map((s) => s.title).join('\n') }); setError(null); setOpen(true); };
+  const save = async (event: FormEvent) => {
+    event.preventDefault(); if (!draft.title.trim()) { setError('A task title is required.'); return; }
+    setBusy(true); setError(null); const payload = { title: draft.title.trim(), description: draft.description.trim() || null, project_id: draft.projectId || null, priority: draft.priority, status: draft.status, due_date: draft.dueDate || null, recurrence_rule: draft.recurrenceRule.trim() || null, estimated_minutes: Number(draft.estimatedMinutes) };
+    const result = editingId ? await supabase.from('tasks').update(payload).eq('id', editingId).select('id').single() : await supabase.from('tasks').insert(payload).select('id').single();
+    if (result.error || !result.data) { setBusy(false); setError(result.error?.message ?? 'Could not save task.'); return; }
+    const taskId = result.data.id; const lines = draft.subtasks.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (editingId) await supabase.from('subtasks').delete().eq('task_id', taskId);
+    if (lines.length) await supabase.from('subtasks').insert(lines.map((title, index) => ({ task_id: taskId, title, position: index })));
+    setBusy(false); setOpen(false); await load();
+  };
+  const changeStatus = async (task: Task, next: 'todo' | 'in_progress' | 'done') => { const { error: updateError } = await supabase.from('tasks').update({ status: next, completed_at: next === 'done' ? new Date().toISOString() : null }).eq('id', task.id); if (updateError) setError(updateError.message); else await load(); };
+  const toggleSubtask = async (subtask: Subtask) => { const { error: updateError } = await supabase.from('subtasks').update({ is_done: !subtask.isDone }).eq('id', subtask.id); if (updateError) setError(updateError.message); else await load(); };
+  const remove = async (task: Task) => { if (!window.confirm(`Delete “${task.title}”?`)) return; const { error: deleteError } = await supabase.from('tasks').delete().eq('id', task.id); if (deleteError) setError(deleteError.message); else await load(); };
+  const renderTask = (task: Task) => { const project = projects.find((p) => p.id === task.projectId); const badge = priorityBadge[task.priority]; const children = subtasks.filter((s) => s.taskId === task.id); return <div key={task.id} className="group rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 transition-colors hover:border-accent/25"><div className="flex items-start gap-3"><button onClick={() => void changeStatus(task, task.done ? 'todo' : 'done')} aria-label={task.done ? 'Mark incomplete' : 'Mark complete'}>{task.done ? <CheckCircle2 size={19} className="text-accent" /> : <Circle size={19} className="text-ink-faint hover:text-accent" />}</button><div className="min-w-0 flex-1"><p className={`text-sm font-medium ${task.done ? 'text-ink-faint line-through' : 'text-ink'}`}>{task.title}</p><p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-faint">{project && <span><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: project.color }} />{project.name}</span>}{task.dueDate && <span className={isOverdue(task.dueDate, task.done) ? 'text-red-300' : ''}>{toDisplayDate(task.dueDate)}</span>}{task.recurrenceRule && <span>↻ {task.recurrenceRule}</span>}</p>{children.length > 0 && <div className="mt-3 space-y-1">{children.map((child) => <button key={child.id} onClick={() => void toggleSubtask(child)} className="flex items-center gap-2 text-xs text-ink-muted">{child.isDone ? <CheckCircle2 size={13} className="text-accent" /> : <Circle size={13} className="text-ink-faint" />}<span className={child.isDone ? 'line-through text-ink-faint' : ''}>{child.title}</span></button>)}</div>}</div><Badge tone={badge.tone}>{badge.label}</Badge><button onClick={() => edit(task)} title="Edit task" className="text-ink-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-ink">Edit</button><button onClick={() => void remove(task)} title="Delete task" className="text-ink-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-red-300"><Trash2 size={15} /></button></div></div>; };
 
-  const filtered = tasks.filter((t) => {
-    const matchesStatus =
-      status === 'all' ||
-      (status === 'done' && t.done) ||
-      (status === 'today' && !t.done && t.dueDate === 'Today') ||
-      (status === 'upcoming' && !t.done && t.dueDate !== 'Today');
-    const matchesQuery = t.title.toLowerCase().includes(query.toLowerCase());
-    return matchesStatus && matchesQuery;
-  });
-
-  const openCount = tasks.filter((t) => !t.done).length;
-
-  return (
-    <div className="animate-fade-up">
-      <PageHeader
-        title="Tasks"
-        subtitle={`${openCount} open · ${tasks.length - openCount} completed`}
-        actions={
-          <button className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow transition-all duration-200 hover:brightness-110 active:scale-[0.98]">
-            <Plus size={16} />
-            New task
-          </button>
-        }
-      />
-
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-2.5 text-sm text-ink-muted">
-          <ListFilter size={15} className="text-accent" />
-          <div className="flex gap-1">
-            {(['today', 'upcoming', 'all', 'done'] as StatusFilter[]).map((key) => (
-              <button
-                key={key}
-                onClick={() => setStatus(key)}
-                className={`rounded-lg px-3 py-1 text-xs font-medium capitalize transition-all duration-200 ${
-                  status === key ? 'bg-accent/15 text-accent' : 'text-ink-faint hover:text-ink-muted'
-                }`}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="relative sm:w-64">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks"
-            className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState
-          title="Nothing here"
-          description="No tasks match this filter right now. Enjoy the clear runway or add something new."
-        />
-      ) : (
-        <Card className="divide-y divide-white/[0.05] overflow-hidden">
-          {filtered.map((task) => {
-            const project = sampleProjects.find((p) => p.id === task.projectId);
-            const badge = priorityBadge[task.priority];
-            return (
-              <button
-                key={task.id}
-                onClick={() => toggleTask(task.id)}
-                className="group flex w-full items-center gap-4 px-5 py-4 text-left transition-colors duration-200 hover:bg-white/[0.03]"
-              >
-                {task.done ? (
-                  <CheckCircle2 size={20} className="shrink-0 text-accent" />
-                ) : (
-                  <Circle size={20} className="shrink-0 text-ink-faint transition-colors group-hover:text-accent" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={`truncate text-sm font-medium ${
-                      task.done ? 'text-ink-faint line-through' : 'text-ink'
-                    }`}
-                  >
-                    {task.title}
-                  </p>
-                  <p className="mt-0.5 flex items-center gap-2 text-xs text-ink-faint">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: project?.color }}
-                    />
-                    {project?.name} · {task.dueDate}
-                  </p>
-                </div>
-                <div className="hidden items-center gap-2 sm:flex">
-                  {task.tags.map((tag) => (
-                    <span key={tag} className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px] text-ink-faint">
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-                {!task.done && <Badge tone={badge.tone}>{badge.label}</Badge>}
-              </button>
-            );
-          })}
-        </Card>
-      )}
-    </div>
-  );
+  return <div className="animate-fade-up"><PageHeader title="Tasks" subtitle={`${tasks.filter((t) => !t.done).length} open · ${tasks.filter((t) => t.done).length} completed`} actions={<button onClick={startNew} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow"><Plus size={16} />New task</button>} />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="mb-6 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between"><div className="flex flex-wrap items-center gap-2"><div className="flex items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.04] p-1"><ListFilter size={15} className="mx-2 text-accent" />{(['today', 'upcoming', 'all', 'overdue', 'done'] as StatusFilter[]).map((key) => <button key={key} onClick={() => setStatus(key)} className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${status === key ? 'bg-accent/15 text-accent' : 'text-ink-faint hover:text-ink-muted'}`}>{key}</button>)}</div><select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} className="rounded-xl border border-white/[0.08] bg-navy px-3 py-2.5 text-xs text-ink-muted"><option value="all">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div><div className="flex items-center gap-2"><div className="relative sm:w-64"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none" /></div><div className="flex rounded-xl border border-white/[0.08] bg-white/[0.04] p-1"><button onClick={() => setView('list')} className={`rounded-lg p-2 ${view === 'list' ? 'bg-accent/15 text-accent' : 'text-ink-faint'}`} title="List view"><List size={15} /></button><button onClick={() => setView('kanban')} className={`rounded-lg p-2 ${view === 'kanban' ? 'bg-accent/15 text-accent' : 'text-ink-faint'}`} title="Kanban view"><KanbanSquare size={15} /></button></div></div></div>{filtered.length === 0 ? <EmptyState title="Nothing here" description="No tasks match this view. Add one to get moving." action={<button onClick={startNew} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-navy-deep">Create task</button>} /> : view === 'list' ? <Card className="space-y-2 p-4">{filtered.map(renderTask)}</Card> : <div className="grid gap-4 lg:grid-cols-3">{statuses.map((column) => <Card key={column.key} className="min-h-[220px] p-4"><div className="mb-4 flex items-center justify-between"><h2 className="font-display font-semibold text-ink">{column.label}</h2><span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-xs text-ink-faint">{filtered.filter((t) => (t.status ?? (t.done ? 'done' : 'todo')) === column.key).length}</span></div><div className="space-y-2">{filtered.filter((t) => (t.status ?? (t.done ? 'done' : 'todo')) === column.key).map((task) => <div key={task.id}>{renderTask(task)}<div className="mt-1 flex gap-1">{statuses.filter((s) => s.key !== column.key).map((s) => <button key={s.key} onClick={() => void changeStatus(task, s.key)} className="text-[10px] text-ink-faint hover:text-accent">Move to {s.label}</button>)}</div></div>)}</div></Card>)}</div>}
+    {open && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true"><Card className="max-h-[90vh] w-full max-w-lg overflow-y-auto p-6"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-lg font-semibold text-ink">{editingId ? 'Edit task' : 'New task'}</h2><button onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink"><X size={18} /></button></div><form onSubmit={save} className="space-y-4"><input autoFocus required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Task title" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Description (optional)" rows={3} className="w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><div className="grid grid-cols-2 gap-3"><select value={draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.value })} className="rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value as TaskPriority })} className="rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="high">High priority</option><option value="medium">Medium priority</option><option value="low">Low priority</option></select><select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as Draft['status'] })} className="rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select><input type="date" value={draft.dueDate} onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /></div><div className="grid grid-cols-2 gap-3"><input type="text" value={draft.recurrenceRule} onChange={(e) => setDraft({ ...draft, recurrenceRule: e.target.value })} placeholder="Recurring: weekly, weekdays…" className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><input type="number" min={5} max={1440} value={draft.estimatedMinutes} onChange={(e) => setDraft({ ...draft, estimatedMinutes: Number(e.target.value) })} placeholder="Minutes" className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /></div><textarea value={draft.subtasks} onChange={(e) => setDraft({ ...draft, subtasks: e.target.value })} placeholder="Subtasks (one per line)" rows={4} className="w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" />{error && <p className="text-sm text-red-300">{error}</p>}<button disabled={busy} className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-navy-deep disabled:opacity-60">{busy ? 'Saving…' : editingId ? 'Save changes' : 'Create task'}</button></form></Card></div>}
+  </div>;
 }

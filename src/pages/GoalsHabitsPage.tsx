@@ -1,95 +1,10 @@
-import { Flame, Plus, Target } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Circle, Flame, Plus, Target } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { CheckCircle2, Circle } from 'lucide-react';
-import { sampleGoals, sampleHabits } from '@/data/samples';
-
-const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-
-export function GoalsHabitsPage() {
-  return (
-    <div className="animate-fade-up">
-      <PageHeader
-        title="Goals & Habits"
-        subtitle="Long-term targets and the daily routines that get you there."
-        actions={
-          <button className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow transition-all duration-200 hover:brightness-110 active:scale-[0.98]">
-            <Plus size={16} />
-            New goal
-          </button>
-        }
-      />
-
-      <h2 className="mb-4 flex items-center gap-2 font-display text-lg font-semibold text-ink">
-        <Target size={18} className="text-accent" />
-        Goals
-      </h2>
-      <div className="grid gap-5 lg:grid-cols-3">
-        {sampleGoals.map((goal) => (
-          <Card key={goal.id} className="p-6 transition-all duration-300 hover:-translate-y-0.5">
-            <div className="flex items-start justify-between">
-              <h3 className="font-display font-semibold text-ink">{goal.title}</h3>
-              <Badge tone="accent">{goal.target}</Badge>
-            </div>
-            <p className="mt-2 text-sm leading-relaxed text-ink-muted">{goal.description}</p>
-            <div className="mt-4">
-              <div className="mb-1.5 flex justify-between text-xs text-ink-faint">
-                <span>Progress</span>
-                <span>{goal.progress}%</span>
-              </div>
-              <ProgressBar value={goal.progress} />
-            </div>
-            <ul className="mt-4 space-y-2">
-              {goal.milestones.map((m) => (
-                <li key={m.label} className="flex items-center gap-2.5 text-sm">
-                  {m.done ? (
-                    <CheckCircle2 size={16} className="shrink-0 text-accent" />
-                  ) : (
-                    <Circle size={16} className="shrink-0 text-ink-faint" />
-                  )}
-                  <span className={m.done ? 'text-ink-faint line-through' : 'text-ink-muted'}>
-                    {m.label}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ))}
-      </div>
-
-      <h2 className="mb-4 mt-10 flex items-center gap-2 font-display text-lg font-semibold text-ink">
-        <Flame size={18} className="text-accent" />
-        Habits this week
-      </h2>
-      <Card className="divide-y divide-white/[0.05] overflow-hidden">
-        {sampleHabits.map((habit) => (
-          <div key={habit.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
-            <div className="min-w-[160px] flex-1">
-              <p className="text-sm font-medium text-ink">{habit.name}</p>
-              <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-faint">
-                <Flame size={11} className="text-amber-400" />
-                {habit.streak} day streak
-              </p>
-            </div>
-            <div className="flex gap-1.5">
-              {habit.week.map((done, i) => (
-                <span
-                  key={i}
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg text-[10px] font-semibold transition-all duration-200 ${
-                    done
-                      ? 'bg-accent/20 text-accent ring-1 ring-accent/40'
-                      : 'bg-white/[0.04] text-ink-faint ring-1 ring-white/[0.06]'
-                  }`}
-                >
-                  {dayLabels[i]}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </Card>
-    </div>
-  );
-}
+import { supabase } from '@/lib/supabase';
+import { isoToday } from '@/lib/date';
+type Goal = { id: string; title: string; description: string | null; progress: number; target_date: string | null }; type Habit = { id: string; name: string; current_streak: number };
+export function GoalsHabitsPage() { const [goals, setGoals] = useState<Goal[]>([]); const [habits, setHabits] = useState<Habit[]>([]); const [error, setError] = useState<string | null>(null); const load = async () => { const [{ data: goalRows, error: goalError }, { data: habitRows, error: habitError }] = await Promise.all([supabase.from('goals').select('id,title,description,progress,target_date').eq('status', 'active').order('target_date'), supabase.from('habits').select('id,name,current_streak').eq('archived', false).order('created_at')]); const firstError = goalError ?? habitError; if (firstError) setError(firstError.message); setGoals(goalRows ?? []); setHabits(habitRows ?? []); }; useEffect(() => { void load(); }, []); const addGoal = async () => { const title = window.prompt('Goal title'); if (!title?.trim()) return; const { error: insertError } = await supabase.from('goals').insert({ title: title.trim(), progress: 0 }); if (insertError) setError(insertError.message); else await load(); }; const addHabit = async () => { const name = window.prompt('Habit name'); if (!name?.trim()) return; const { error: insertError } = await supabase.from('habits').insert({ name: name.trim() }); if (insertError) setError(insertError.message); else await load(); }; const log = async (habit: Habit) => { const { error: insertError } = await supabase.from('habit_logs').insert({ habit_id: habit.id, log_date: isoToday() }); if (insertError && !insertError.message.toLowerCase().includes('duplicate')) setError(insertError.message); else await load(); }; return <div className="animate-fade-up"><PageHeader title="Goals & Habits" subtitle="Long-term targets and the routines that move them forward." actions={<div className="flex gap-2"><button onClick={() => void addHabit()} className="flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-semibold text-accent"><Plus size={16} />New habit</button><button onClick={() => void addGoal()} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow"><Plus size={16} />New goal</button></div>} />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<h2 className="mb-4 flex items-center gap-2 font-display text-lg font-semibold text-ink"><Target size={18} className="text-accent" />Goals</h2><div className="grid gap-5 lg:grid-cols-3">{goals.map((goal) => <Card key={goal.id} className="p-6"><div className="flex items-start justify-between"><h3 className="font-display font-semibold text-ink">{goal.title}</h3>{goal.target_date && <Badge tone="accent">{goal.target_date}</Badge>}</div><p className="mt-2 text-sm leading-relaxed text-ink-muted">{goal.description || 'Add a description to make this goal concrete.'}</p><div className="mt-4"><div className="mb-1.5 flex justify-between text-xs text-ink-faint"><span>Progress</span><span>{goal.progress}%</span></div><ProgressBar value={goal.progress} /></div></Card>)}{goals.length === 0 && <Card className="p-8 text-sm text-ink-faint lg:col-span-3">No active goals yet.</Card>}</div><h2 className="mb-4 mt-10 flex items-center gap-2 font-display text-lg font-semibold text-ink"><Flame size={18} className="text-accent" />Habits</h2><Card className="divide-y divide-white/[0.05] overflow-hidden">{habits.map((habit) => <div key={habit.id} className="flex items-center gap-4 px-5 py-4"><div className="min-w-0 flex-1"><p className="text-sm font-medium text-ink">{habit.name}</p><p className="mt-0.5 flex items-center gap-1 text-xs text-ink-faint"><Flame size={11} className="text-amber-400" />{habit.current_streak} day streak</p></div><button onClick={() => void log(habit)} className="flex items-center gap-2 rounded-xl border border-white/[0.08] px-3 py-2 text-xs text-ink-muted hover:border-accent/30 hover:text-accent"><Circle size={14} />Log today</button></div>)}{habits.length === 0 && <div className="px-5 py-8 text-sm text-ink-faint">No habits yet. Add one to start a streak.</div>}</Card></div>; }
