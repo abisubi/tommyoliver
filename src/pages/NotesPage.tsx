@@ -1,28 +1,73 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { BookOpen, NotebookPen, Plus, Search, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { NotebookPen, Plus, Search } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { supabase } from '@/lib/supabase';
-import { toDisplayDate } from '@/lib/date';
-import type { Note, Project } from '@/types';
+import { sampleNotes } from '@/data/samples';
 
-type Draft = { title: string; content: string; category: string; projectId: string; tags: string };
-const emptyDraft: Draft = { title: '', content: '', category: 'General', projectId: '', tags: '' };
-const tagTone: Record<string, 'accent' | 'blue' | 'amber' | 'neutral'> = { Planning: 'accent', Work: 'blue', Ideas: 'amber' };
+const tagTone: Record<string, 'accent' | 'blue' | 'amber'> = {
+  Planning: 'accent',
+  Work: 'blue',
+  Ideas: 'amber',
+};
 
 export function NotesPage() {
-  const [notes, setNotes] = useState<Note[]>([]); const [projects, setProjects] = useState<Project[]>([]); const [query, setQuery] = useState(''); const [category, setCategory] = useState('all'); const [open, setOpen] = useState(false); const [editingId, setEditingId] = useState<string | null>(null); const [draft, setDraft] = useState<Draft>(emptyDraft); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  const load = async () => { const [{ data: noteRows, error: noteError }, { data: projectRows }] = await Promise.all([supabase.from('notes').select('*').order('updated_at', { ascending: false }), supabase.from('projects').select('*').order('name')]); if (noteError) { setError(noteError.message); return; } setNotes((noteRows ?? []).map((n) => ({ id: n.id, title: n.title, body: n.content ?? '', tag: n.category ?? 'General', updatedAt: n.updated_at, category: n.category ?? 'General', projectId: n.project_id }))); setProjects((projectRows ?? []).map((p) => ({ id: p.id, name: p.name, description: p.description ?? '', status: p.status, color: p.color, progress: p.progress, dueDate: p.due_date ?? '', taskCount: { done: 0, total: 0 } }))); };
-  useEffect(() => { void load(); }, []);
-  const visible = useMemo(() => notes.filter((note) => { const text = `${note.title} ${note.body} ${note.category ?? note.tag}`.toLowerCase(); return (category === 'all' || (note.category ?? note.tag) === category) && text.includes(query.toLowerCase()); }), [category, notes, query]);
-  const categories = [...new Set(notes.map((note) => note.category ?? note.tag))];
-  const startNew = () => { setEditingId(null); setDraft(emptyDraft); setError(null); setOpen(true); };
-  const edit = (note: Note) => { setEditingId(note.id); setDraft({ title: note.title, content: note.body, category: note.category ?? note.tag, projectId: note.projectId ?? '', tags: '' }); setError(null); setOpen(true); };
-  const save = async (event: FormEvent) => { event.preventDefault(); if (!draft.title.trim()) { setError('A note title is required.'); return; } setBusy(true); setError(null); const payload = { title: draft.title.trim(), content: draft.content, category: draft.category.trim() || 'General', project_id: draft.projectId || null, tags: draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean) }; const result = editingId ? await supabase.from('notes').update(payload).eq('id', editingId) : await supabase.from('notes').insert(payload); setBusy(false); if (result.error) { setError(result.error.message); return; } setOpen(false); await load(); };
-  const remove = async (note: Note) => { if (!window.confirm(`Delete “${note.title}”?`)) return; const { error: deleteError } = await supabase.from('notes').delete().eq('id', note.id); if (deleteError) setError(deleteError.message); else await load(); };
-  return <div className="animate-fade-up"><PageHeader title="Notes" subtitle={`${notes.length} notes · knowledge, journal and project documentation`} actions={<button onClick={startNew} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow"><Plus size={16} />New note</button>} />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div className="flex flex-wrap gap-2"><button onClick={() => setCategory('all')} className={`rounded-full px-3 py-1.5 text-xs ${category === 'all' ? 'bg-accent/15 text-accent' : 'text-ink-faint'}`}>All</button>{categories.map((item) => <button key={item} onClick={() => setCategory(item)} className={`rounded-full px-3 py-1.5 text-xs ${category === item ? 'bg-accent/15 text-accent' : 'text-ink-faint'}`}>{item}</button>)}</div><div className="relative sm:w-80"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes and documentation" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none" /></div></div>{visible.length === 0 ? <EmptyState icon={NotebookPen} title="No notes found" description="Create a note to capture an idea, meeting, or project decision." action={<button onClick={startNew} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-navy-deep">Create note</button>} /> : <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{visible.map((note) => { const project = projects.find((item) => item.id === note.projectId); return <Card key={note.id} className="flex flex-col p-6 transition-all hover:-translate-y-0.5"><div className="flex items-center justify-between"><Badge tone={tagTone[note.category ?? note.tag] ?? 'neutral'}>{note.category ?? note.tag}</Badge><span className="text-xs text-ink-faint">{toDisplayDate(note.updatedAt)}</span></div><h3 className="mt-3 font-display font-semibold text-ink">{note.title}</h3><p className="mt-2 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-ink-muted">{note.body.length > 180 ? `${note.body.slice(0, 180)}…` : note.body}</p>{project && <p className="mt-3 flex items-center gap-2 text-xs text-ink-faint"><span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: project.color }} />{project.name}</p>}<div className="mt-4 flex items-center justify-between"><button onClick={() => edit(note)} className="flex items-center gap-1.5 text-sm font-medium text-accent"><BookOpen size={14} />Edit note</button><button onClick={() => void remove(note)} className="text-ink-faint hover:text-red-300"><Trash2 size={15} /></button></div></Card>; })}</div>}
-    {open && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true"><Card className="w-full max-w-lg p-6"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-lg font-semibold text-ink">{editingId ? 'Edit note' : 'New note'}</h2><button onClick={() => setOpen(false)} className="text-ink-faint hover:text-ink"><X size={18} /></button></div><form onSubmit={save} className="space-y-4"><input autoFocus required value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Note title" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><textarea required value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} placeholder="Write your note…" rows={8} className="w-full resize-y rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-ink focus:border-accent/40 focus:outline-none" /><div className="grid grid-cols-2 gap-3"><input value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} placeholder="Category" className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" /><select value={draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.value })} className="rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="">No linked project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div><input value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} placeholder="Tags, separated by commas" className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink focus:border-accent/40 focus:outline-none" />{error && <p className="text-sm text-red-300">{error}</p>}<button disabled={busy} className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-navy-deep disabled:opacity-60">{busy ? 'Saving…' : editingId ? 'Save changes' : 'Create note'}</button></form></Card></div>}
-  </div>;
+  const [query, setQuery] = useState('');
+  const notes = sampleNotes.filter(
+    (n) =>
+      n.title.toLowerCase().includes(query.toLowerCase()) ||
+      n.body.toLowerCase().includes(query.toLowerCase())
+  );
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        title="Notes"
+        subtitle={`${sampleNotes.length} notes · journal, ideas and meeting notes`}
+        actions={
+          <button className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow transition-all duration-200 hover:brightness-110 active:scale-[0.98]">
+            <Plus size={16} />
+            New note
+          </button>
+        }
+      />
+
+      <div className="relative mb-6 sm:w-80">
+        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-faint" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search notes"
+          className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] py-2.5 pl-10 pr-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none"
+        />
+      </div>
+
+      {notes.length === 0 ? (
+        <EmptyState
+          icon={NotebookPen}
+          title="No notes found"
+          description="Nothing matches that search. Try another word or start a new note."
+        />
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {notes.map((note) => (
+            <Card key={note.id} className="flex flex-col p-6 transition-all duration-300 hover:-translate-y-0.5">
+              <div className="flex items-center justify-between">
+                <Badge tone={tagTone[note.tag] ?? 'neutral'}>{note.tag}</Badge>
+                <span className="text-xs text-ink-faint">{note.updatedAt}</span>
+              </div>
+              <h3 className="mt-3 font-display font-semibold text-ink">{note.title}</h3>
+              <p className="mt-2 flex-1 text-sm leading-relaxed text-ink-muted">
+                {note.body.length > 140 ? `${note.body.slice(0, 140)}…` : note.body}
+              </p>
+              <button className="mt-4 text-left text-sm font-medium text-accent transition-opacity hover:opacity-80">
+                Read note
+              </button>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

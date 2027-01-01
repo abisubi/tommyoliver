@@ -1,23 +1,97 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Bell, BookOpen, Check, CheckCircle2, Dumbbell, Flame, Plus, Repeat2, Trash2, Users, Wallet } from 'lucide-react';
+import { BookOpen, Dumbbell, Moon, Plane, Salad, Users, Wallet } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { supabase } from '@/lib/supabase';
-import { isoToday, toDisplayDate } from '@/lib/date';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 
-type Habit = { id: string; name: string; current_streak: number }; type Routine = { id: string; name: string; frequency: string; time_of_day: string | null }; type Responsibility = { id: string; title: string; due_date: string | null; completed: boolean }; type Reminder = { id: string; title: string; remind_at: string; completed: boolean };
-const lifeAreas = [{ icon: Wallet, title: 'Finance', summary: 'Track budgets, bills and savings responsibilities.', tone: 'green' as const }, { icon: Dumbbell, title: 'Health & fitness', summary: 'Keep movement, recovery and appointments visible.', tone: 'accent' as const }, { icon: Users, title: 'Relationships', summary: 'Remember the people and commitments that matter.', tone: 'blue' as const }, { icon: BookOpen, title: 'Study activities', summary: 'Turn learning goals into routines and scheduled time.', tone: 'amber' as const }];
+const lifeAreas = [
+  {
+    icon: Wallet,
+    title: 'Finance',
+    summary: 'Emergency fund at 72% of the 3-month target. Subscriptions down to 6 after the audit.',
+    badge: 'On track',
+    tone: 'green' as const,
+    progress: 72,
+  },
+  {
+    icon: Dumbbell,
+    title: 'Health & Fitness',
+    summary: 'Training plan week 6 of 12. Long run up to 12 km. Resting heart rate trending down.',
+    badge: 'Strong',
+    tone: 'accent' as const,
+    progress: 50,
+  },
+  {
+    icon: Users,
+    title: 'Relationships',
+    summary: 'Dinner with Sam on Friday. Two calls with family planned this week.',
+    badge: 'Scheduled',
+    tone: 'blue' as const,
+    progress: 60,
+  },
+  {
+    icon: BookOpen,
+    title: 'Learning',
+    summary: 'Deep Work chapter 3 done. Course progress: 8 of 24 lessons this month.',
+    badge: 'Steady',
+    tone: 'amber' as const,
+    progress: 33,
+  },
+  {
+    icon: Salad,
+    title: 'Nutrition',
+    summary: 'Home cooking 5 of 7 days last week. Meal prep on Sundays is working well.',
+    badge: 'On track',
+    tone: 'green' as const,
+    progress: 71,
+  },
+  {
+    icon: Moon,
+    title: 'Rest & Sleep',
+    summary: 'Averaging 7.2 hours. Screen curfew at 22:30 improved sleep quality this month.',
+    badge: 'Improving',
+    tone: 'accent' as const,
+    progress: 80,
+  },
+  {
+    icon: Plane,
+    title: 'Travel & Fun',
+    summary: 'Spring trip planning starts in February. Budget set aside: 40% of target.',
+    badge: 'Planned',
+    tone: 'pink' as const,
+    progress: 40,
+  },
+];
 
 export function PersonalLifePage() {
-  const [habits, setHabits] = useState<Habit[]>([]); const [routines, setRoutines] = useState<Routine[]>([]); const [responsibilities, setResponsibilities] = useState<Responsibility[]>([]); const [reminders, setReminders] = useState<Reminder[]>([]); const [newItem, setNewItem] = useState(''); const [error, setError] = useState<string | null>(null);
-  const load = async () => { const [habitResult, routineResult, responsibilityResult, reminderResult] = await Promise.all([supabase.from('habits').select('id,name,current_streak').eq('archived', false).order('created_at'), supabase.from('routines').select('id,name,frequency,time_of_day').eq('archived', false).order('created_at'), supabase.from('responsibilities').select('id,title,due_date,completed').order('completed').order('due_date'), supabase.from('reminders').select('id,title,remind_at,completed').order('remind_at')]); const firstError = [habitResult, routineResult, responsibilityResult, reminderResult].find((result) => result.error)?.error; if (firstError) setError(firstError.message); setHabits(habitResult.data ?? []); setRoutines(routineResult.data ?? []); setResponsibilities(responsibilityResult.data ?? []); setReminders(reminderResult.data ?? []); };
-  useEffect(() => { void load(); }, []);
-  const addRoutine = async (event: FormEvent) => { event.preventDefault(); if (!newItem.trim()) return; const { error: insertError } = await supabase.from('routines').insert({ name: newItem.trim(), frequency: 'daily' }); setNewItem(''); if (insertError) setError(insertError.message); else await load(); };
-  const addResponsibility = async () => { const title = window.prompt('What responsibility should you track?'); if (!title?.trim()) return; const { error: insertError } = await supabase.from('responsibilities').insert({ title: title.trim(), due_date: isoToday() }); if (insertError) setError(insertError.message); else await load(); };
-  const addReminder = async () => { const title = window.prompt('What should you be reminded about?'); if (!title?.trim()) return; const { error: insertError } = await supabase.from('reminders').insert({ title: title.trim(), remind_at: new Date(Date.now() + 86400000).toISOString() }); if (insertError) setError(insertError.message); else await load(); };
-  const toggleResponsibility = async (item: Responsibility) => { const { error: updateError } = await supabase.from('responsibilities').update({ completed: !item.completed }).eq('id', item.id); if (updateError) setError(updateError.message); else await load(); };
-  const toggleReminder = async (item: Reminder) => { const { error: updateError } = await supabase.from('reminders').update({ completed: !item.completed }).eq('id', item.id); if (updateError) setError(updateError.message); else await load(); };
-  const logHabit = async (habit: Habit) => { const { error: insertError } = await supabase.from('habit_logs').insert({ habit_id: habit.id, log_date: isoToday() }); if (insertError && !insertError.message.toLowerCase().includes('duplicate')) setError(insertError.message); else await load(); };
-  return <div className="animate-fade-up"><PageHeader title="Personal Life" subtitle="Routines, study, responsibilities, reminders and habits in one place." />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{lifeAreas.map(({ icon: Icon, title, summary, tone }) => <Card key={title} className="p-5"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/12 text-accent"><Icon size={18} /></span><h3 className="mt-4 font-display font-semibold text-ink">{title}</h3><p className="mt-1.5 text-sm leading-relaxed text-ink-muted">{summary}</p><Badge tone={tone} className="mt-4">Tracked</Badge></Card>)}</div><div className="grid gap-6 lg:grid-cols-2"><Card className="p-5"><div className="mb-4 flex items-center justify-between"><h2 className="flex items-center gap-2 font-display text-lg font-semibold text-ink"><Repeat2 size={17} className="text-accent" />Routines</h2><span className="text-xs text-ink-faint">{routines.length} active</span></div><form onSubmit={addRoutine} className="mb-4 flex gap-2"><input value={newItem} onChange={(e) => setNewItem(e.target.value)} placeholder="Add a daily routine" className="min-w-0 flex-1 rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-sm text-ink focus:border-accent/40 focus:outline-none" /><button className="rounded-xl bg-accent p-2.5 text-navy-deep"><Plus size={16} /></button></form><div className="space-y-2">{routines.map((routine) => <div key={routine.id} className="flex items-center justify-between rounded-xl bg-white/[0.03] px-3 py-3 text-sm"><span className="text-ink">{routine.name}</span><span className="text-xs text-ink-faint">{routine.time_of_day?.slice(0, 5) ?? routine.frequency}</span></div>)}{routines.length === 0 && <p className="text-sm text-ink-faint">No routines yet.</p>}</div></Card><Card className="p-5"><div className="mb-4 flex items-center justify-between"><h2 className="flex items-center gap-2 font-display text-lg font-semibold text-ink"><Flame size={17} className="text-accent" />Habits</h2><span className="text-xs text-ink-faint">Tap to log today</span></div><div className="space-y-2">{habits.map((habit) => <button key={habit.id} onClick={() => void logHabit(habit)} className="flex w-full items-center justify-between rounded-xl bg-white/[0.03] px-3 py-3 text-left text-sm hover:bg-accent/[0.08]"><span className="text-ink">{habit.name}</span><span className="flex items-center gap-1 text-xs text-amber-300"><Flame size={12} />{habit.current_streak} day streak</span></button>)}{habits.length === 0 && <p className="text-sm text-ink-faint">Create habits in Goals & Habits to track them here.</p>}</div></Card><Card className="p-5"><div className="mb-4 flex items-center justify-between"><h2 className="flex items-center gap-2 font-display text-lg font-semibold text-ink"><CheckCircle2 size={17} className="text-accent" />Responsibilities</h2><button onClick={() => void addResponsibility()} className="flex items-center gap-1 text-sm text-accent"><Plus size={14} />Add</button></div><div className="space-y-2">{responsibilities.map((item) => <div key={item.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-3"><button onClick={() => void toggleResponsibility(item)} className={item.completed ? 'text-accent' : 'text-ink-faint'}>{item.completed ? <Check size={16} /> : <span className="block h-4 w-4 rounded-full border border-current" />}</button><span className={`flex-1 text-sm ${item.completed ? 'text-ink-faint line-through' : 'text-ink'}`}>{item.title}</span><span className="text-xs text-ink-faint">{toDisplayDate(item.due_date)}</span></div>)}{responsibilities.length === 0 && <p className="text-sm text-ink-faint">No responsibilities added.</p>}</div></Card><Card className="p-5"><div className="mb-4 flex items-center justify-between"><h2 className="flex items-center gap-2 font-display text-lg font-semibold text-ink"><Bell size={17} className="text-accent" />Reminders</h2><button onClick={() => void addReminder()} className="flex items-center gap-1 text-sm text-accent"><Plus size={14} />Add</button></div><div className="space-y-2">{reminders.map((item) => <div key={item.id} className="flex items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-3"><button onClick={() => void toggleReminder(item)} className={item.completed ? 'text-accent' : 'text-ink-faint'}>{item.completed ? <Check size={16} /> : <span className="block h-4 w-4 rounded-full border border-current" />}</button><span className={`flex-1 text-sm ${item.completed ? 'text-ink-faint line-through' : 'text-ink'}`}>{item.title}</span><span className="text-xs text-ink-faint">{new Date(item.remind_at).toLocaleString('en-US', { month: 'short', day: 'numeric' })}</span></div>)}{reminders.length === 0 && <p className="text-sm text-ink-faint">No reminders yet.</p>}</div></Card></div><p className="mt-5 flex items-center gap-2 text-xs text-ink-faint"><Trash2 size={12} />Your records are private to your authenticated account and protected by database ownership policies.</p></div>;
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        title="Personal Life"
+        subtitle="A balanced view of everything outside of work."
+      />
+
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {lifeAreas.map(({ icon: Icon, title, summary, badge, tone, progress }) => (
+          <Card key={title} className="p-6 transition-all duration-300 hover:-translate-y-0.5">
+            <div className="flex items-center justify-between">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/12 text-accent">
+                <Icon size={18} />
+              </span>
+              <Badge tone={tone}>{badge}</Badge>
+            </div>
+            <h3 className="mt-4 font-display font-semibold text-ink">{title}</h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">{summary}</p>
+            <div className="mt-4">
+              <div className="mb-1.5 flex justify-between text-xs text-ink-faint">
+                <span>Balance score</span>
+                <span>{progress}%</span>
+              </div>
+              <ProgressBar value={progress} />
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
 }

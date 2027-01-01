@@ -1,23 +1,107 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Bot, ChevronLeft, ChevronRight, Clock3, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, CalendarClock, Sparkles, Sun, Sunrise, Sunset } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { supabase } from '@/lib/supabase';
-import { isoToday, timeToMinutes } from '@/lib/date';
-import type { Task, TimeBlock } from '@/types';
+import { sampleTasks } from '@/data/samples';
 
-const addDays = (value: string, amount: number) => { const date = new Date(`${value}T12:00:00`); date.setDate(date.getDate() + amount); return date.toISOString().slice(0, 10); };
-const dayLabel = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-type Draft = { taskId: string; title: string; date: string; start: string; end: string };
+const blocks = [
+  {
+    icon: Sunrise,
+    label: 'Morning',
+    time: '08:00 – 11:00',
+    focus: 'Deep work',
+    suggestion: 'Review hero section copy — your most demanding task, scheduled at your peak hours.',
+    task: 't1',
+    tone: 'accent' as const,
+  },
+  {
+    icon: Sun,
+    label: 'Midday',
+    time: '11:30 – 12:30',
+    focus: 'Admin & quick wins',
+    suggestion: 'Send invoice to client, then fix the mobile navigation overlap (est. 45 min).',
+    task: 't2',
+    tone: 'blue' as const,
+  },
+  {
+    icon: Sunset,
+    label: 'Afternoon',
+    time: '14:00 – 16:30',
+    focus: 'Creative work',
+    suggestion: 'Draft the Q1 article outline and update design tokens in Figma.',
+    task: 't4',
+    tone: 'amber' as const,
+  },
+  {
+    icon: CalendarClock,
+    label: 'Evening',
+    time: '18:00 – 19:00',
+    focus: 'Life admin',
+    suggestion: 'Compare desk converters and book the dentist appointment — low effort tasks.',
+    task: 't5',
+    tone: 'pink' as const,
+  },
+];
 
 export function PlannerPage() {
-  const [selectedDate, setSelectedDate] = useState(isoToday()); const [tasks, setTasks] = useState<Task[]>([]); const [blocks, setBlocks] = useState<TimeBlock[]>([]); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [draft, setDraft] = useState<Draft>({ taskId: '', title: '', date: isoToday(), start: '09:00', end: '10:00' });
-  const load = async () => { const [{ data: taskRows }, { data: blockRows, error: blockError }] = await Promise.all([supabase.from('tasks').select('*').neq('status', 'done').order('due_date', { ascending: true }), supabase.from('time_blocks').select('*').eq('block_date', selectedDate).order('start_time')]); if (blockError) { setError(blockError.message); return; } setTasks((taskRows ?? []).map((task) => ({ id: task.id, title: task.title, projectId: task.project_id ?? '', done: false, priority: task.priority, dueDate: task.due_date ?? '', tags: [], estimatedMinutes: task.estimated_minutes }))); setBlocks((blockRows ?? []).map((block) => ({ id: block.id, taskId: block.task_id, eventId: block.event_id, title: block.title, blockDate: block.block_date, startTime: block.start_time, endTime: block.end_time }))); };
-  useEffect(() => { void load(); }, [selectedDate]);
-  const scheduledMinutes = useMemo(() => blocks.reduce((total, block) => total + timeToMinutes(block.endTime) - timeToMinutes(block.startTime), 0), [blocks]); const availableTasks = tasks.filter((task) => !blocks.some((block) => block.taskId === task.id)); const weekStart = (() => { const date = new Date(`${selectedDate}T12:00:00`); date.setDate(date.getDate() - ((date.getDay() + 6) % 7)); return date.toISOString().slice(0, 10); })(); const weekDates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
-  const schedule = async (event: FormEvent) => { event.preventDefault(); setError(null); const minutes = timeToMinutes(draft.end) - timeToMinutes(draft.start); if (minutes < 15) return setError('A block must be at least 15 minutes.'); if (draft.date === selectedDate && scheduledMinutes + minutes > 8 * 60) return setError('This plan is already at the 8-hour focus limit. Leave room for breaks.'); if (draft.date === selectedDate && blocks.some((block) => timeToMinutes(draft.start) < timeToMinutes(block.endTime) && timeToMinutes(draft.end) > timeToMinutes(block.startTime))) return setError('That time overlaps an existing block.'); setBusy(true); const { error: insertError } = await supabase.from('time_blocks').insert({ task_id: draft.taskId || null, title: draft.title.trim() || 'Focus block', block_date: draft.date, start_time: draft.start, end_time: draft.end }); setBusy(false); if (insertError) setError(insertError.message); else { setOpen(false); setSelectedDate(draft.date); await load(); } };
-  const remove = async (id: string) => { if (!window.confirm('Remove this scheduled block?')) return; const { error: deleteError } = await supabase.from('time_blocks').delete().eq('id', id); if (deleteError) setError(deleteError.message); else await load(); };
-  const startNew = (task?: Task) => { setDraft({ taskId: task?.id ?? '', title: task?.title ?? '', date: selectedDate, start: '09:00', end: '10:00' }); setError(null); setOpen(true); };
-  return <div className="animate-fade-up"><PageHeader title="Smart Planner" subtitle="Daily focus blocks inside a realistic weekly plan." actions={<button onClick={() => startNew()} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow"><Plus size={16} />Schedule block</button>} />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="mb-4 grid grid-cols-7 gap-2">{weekDates.map((date) => <button key={date} onClick={() => setSelectedDate(date)} className={`rounded-xl border px-2 py-3 text-center ${selectedDate === date ? 'border-accent/40 bg-accent/10 text-accent' : 'border-white/[0.08] bg-white/[0.03] text-ink-muted'}`}><span className="block text-[10px] uppercase text-ink-faint">{new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })}</span><span className="mt-1 block text-sm font-semibold">{new Date(`${date}T12:00:00`).getDate()}</span></button>)}</div><div className="mb-6 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><button onClick={() => setSelectedDate(addDays(selectedDate, -1))} className="rounded-xl border border-white/[0.08] p-2 text-ink-muted hover:text-accent"><ChevronLeft size={16} /></button><button onClick={() => setSelectedDate(isoToday())} className="rounded-xl border border-accent/30 bg-accent/10 px-4 py-2 text-sm text-accent">Today</button><button onClick={() => setSelectedDate(addDays(selectedDate, 1))} className="rounded-xl border border-white/[0.08] p-2 text-ink-muted hover:text-accent"><ChevronRight size={16} /></button><span className="ml-2 text-sm font-medium text-ink">{dayLabel(selectedDate)}</span></div><div className="flex items-center gap-2"><Badge tone={scheduledMinutes > 7 * 60 ? 'amber' : 'accent'}><Clock3 size={12} />{Math.floor(scheduledMinutes / 60)}h {scheduledMinutes % 60}m scheduled</Badge><span className="text-xs text-ink-faint">8h daily limit</span></div></div><Card className="mb-6 flex items-start gap-4 border-accent/25 bg-accent/[0.06] p-5"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent"><Bot size={19} /></span><div><h2 className="font-display font-semibold text-ink">Assistant summary</h2><p className="mt-1 text-sm leading-relaxed text-ink-muted">{blocks.length ? `You have ${blocks.length} blocks for ${dayLabel(selectedDate)}. The remaining time is protected as a buffer.` : 'Your day is open. Add one focused block at a time and Tommy will prevent overlaps and overload.'}</p></div></Card><div className="grid gap-6 lg:grid-cols-3"><Card className="p-5 lg:col-span-2"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-lg font-semibold text-ink">{dayLabel(selectedDate)}</h2><button onClick={() => startNew()} className="flex items-center gap-2 text-sm text-accent"><Sparkles size={14} />Add block</button></div>{blocks.length === 0 ? <div className="rounded-xl border border-dashed border-white/[0.1] p-10 text-center text-sm text-ink-faint">No blocks scheduled yet.</div> : <div className="space-y-3">{blocks.map((block) => <div key={block.id} className="flex items-center gap-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4"><div className="w-24 shrink-0 text-xs text-ink-faint">{block.startTime.slice(0, 5)} – {block.endTime.slice(0, 5)}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-ink">{block.title}</p><p className="mt-1 text-xs text-ink-faint">{timeToMinutes(block.endTime) - timeToMinutes(block.startTime)} minutes</p></div><button onClick={() => void remove(block.id)} className="text-ink-faint hover:text-red-300"><Trash2 size={15} /></button></div>)}</div>}</Card><Card className="p-5"><h2 className="mb-4 font-display text-lg font-semibold text-ink">Unscheduled tasks</h2><div className="space-y-3">{availableTasks.slice(0, 8).map((task) => <button key={task.id} onClick={() => startNew(task)} className="block w-full rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-left hover:border-accent/30"><p className="truncate text-sm font-medium text-ink">{task.title}</p><p className="mt-1 text-xs text-ink-faint">{task.estimatedMinutes ?? 30} min{task.dueDate ? ` · due ${task.dueDate}` : ''}</p></button>)}{availableTasks.length === 0 && <p className="text-sm text-ink-faint">All open tasks have a block or there are no open tasks.</p>}</div></Card></div>{open && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true"><Card className="w-full max-w-lg p-6"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-lg font-semibold text-ink">Schedule a focus block</h2><button onClick={() => setOpen(false)} className="text-ink-faint"><X size={18} /></button></div><form onSubmit={schedule} className="space-y-4"><select value={draft.taskId} onChange={(event) => { const task = tasks.find((item) => item.id === event.target.value); setDraft({ ...draft, taskId: event.target.value, title: task?.title ?? draft.title }); }} className="w-full rounded-xl border border-white/[0.08] bg-navy px-3 py-3 text-sm text-ink"><option value="">Custom block</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Block title" required className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink" /><div className="grid grid-cols-3 gap-3"><input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /><input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /><input type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-3 text-sm text-ink" /></div>{error && <p className="text-sm text-red-300">{error}</p>}<button disabled={busy} className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-navy-deep disabled:opacity-60">{busy ? 'Scheduling…' : 'Schedule block'}</button></form></Card></div>}</div>;
+  const todayTasks = sampleTasks.filter((t) => !t.done && t.dueDate === 'Today');
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader
+        title="Smart Planner"
+        subtitle="A suggested flow for today, built from your tasks and priorities."
+        actions={
+          <button className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-navy-deep shadow-glow transition-all duration-200 hover:brightness-110 active:scale-[0.98]">
+            <Sparkles size={16} />
+            Regenerate plan
+          </button>
+        }
+      />
+
+      <Card className="mb-6 flex items-start gap-4 border-accent/25 bg-accent/[0.06] p-5">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+          <Bot size={19} />
+        </span>
+        <div>
+          <h2 className="font-display font-semibold text-ink">Assistant summary</h2>
+          <p className="mt-1 text-sm leading-relaxed text-ink-muted">
+            You have {todayTasks.length} tasks due today across 2 projects. Your plan protects 90
+            minutes of deep work in the morning and batches low-energy tasks into the evening.
+            Total scheduled load: 6.5 hours — leave the 17:00–18:00 window unscheduled as a buffer.
+          </p>
+        </div>
+      </Card>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        {blocks.map(({ icon: Icon, label, time, focus, suggestion, tone }) => (
+          <Card key={label} className="p-6 transition-all duration-300 hover:-translate-y-0.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                    tone === 'accent'
+                      ? 'bg-accent/15 text-accent'
+                      : tone === 'blue'
+                        ? 'bg-sky-400/15 text-sky-300'
+                        : tone === 'amber'
+                          ? 'bg-amber-400/15 text-amber-300'
+                          : 'bg-pink-400/15 text-pink-300'
+                  }`}
+                >
+                  <Icon size={17} />
+                </span>
+                <div>
+                  <h3 className="font-display font-semibold text-ink">{label}</h3>
+                  <p className="text-xs text-ink-faint">{time}</p>
+                </div>
+              </div>
+              <Badge tone={tone}>{focus}</Badge>
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-ink-muted">{suggestion}</p>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
 }

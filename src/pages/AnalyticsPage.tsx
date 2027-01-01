@@ -1,19 +1,74 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, CheckCircle2, Clock3, TriangleAlert, Zap } from 'lucide-react';
+import { BarChart3, CheckCircle2, Clock3, Zap } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatCard } from '@/components/ui/StatCard';
 import { Card } from '@/components/ui/Card';
-import { isoToday, timeToMinutes } from '@/lib/date';
-import { supabase } from '@/lib/supabase';
+import { weeklyFocus } from '@/data/samples';
 
-type TaskRow = { id: string; status: string; due_date: string | null; completed_at: string | null; created_at: string };
-type BlockRow = { start_time: string; end_time: string; block_date: string };
-const dayLabel = (date: Date) => date.toLocaleDateString('en-US', { weekday: 'short' });
+const maxHours = Math.max(...weeklyFocus.map((d) => d.hours));
+
+const completionByWeek = [
+  { label: 'Week 1', value: 62 },
+  { label: 'Week 2', value: 74 },
+  { label: 'Week 3', value: 58 },
+  { label: 'Week 4', value: 81 },
+  { label: 'This week', value: 90 },
+];
 
 export function AnalyticsPage() {
-  const [tasks, setTasks] = useState<TaskRow[]>([]); const [blocks, setBlocks] = useState<BlockRow[]>([]); const [projectCount, setProjectCount] = useState(0); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { const load = async () => { const [{ data: taskRows, error: taskError }, { data: blockRows }, { count, error: projectError }] = await Promise.all([supabase.from('tasks').select('id,status,due_date,completed_at,created_at'), supabase.from('time_blocks').select('start_time,end_time,block_date'), supabase.from('projects').select('id', { count: 'exact', head: true })]); const firstError = taskError ?? projectError; if (firstError) setError(firstError.message); setTasks(taskRows ?? []); setBlocks(blockRows ?? []); setProjectCount(count ?? 0); }; void load(); }, []);
-  const today = isoToday(); const weekAgo = new Date(`${today}T12:00:00`); weekAgo.setDate(weekAgo.getDate() - 6); const weekStart = weekAgo.toISOString().slice(0, 10); const completedThisWeek = tasks.filter((task) => task.status === 'done' && (task.completed_at ?? '') >= `${weekStart}T00:00:00`).length; const overdue = tasks.filter((task) => task.status !== 'done' && task.due_date && task.due_date < today).length; const open = tasks.filter((task) => task.status !== 'done').length; const scheduledHours = blocks.reduce((total, block) => total + timeToMinutes(block.end_time) - timeToMinutes(block.start_time), 0) / 60;
-  const trend = useMemo(() => Array.from({ length: 7 }, (_, index) => { const date = new Date(`${weekStart}T12:00:00`); date.setDate(date.getDate() + index); const iso = date.toISOString().slice(0, 10); return { label: dayLabel(date), value: tasks.filter((task) => task.status === 'done' && (task.completed_at ?? '').slice(0, 10) === iso).length }; }), [tasks, weekStart]); const maxTrend = Math.max(1, ...trend.map((item) => item.value));
-  return <div className="animate-fade-up"><PageHeader title="Analytics" subtitle="Live progress from your projects, tasks and scheduled time." />{error && <p className="mb-4 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">{error}</p>}<div className="grid grid-cols-2 gap-4 xl:grid-cols-4"><StatCard label="Focus hours" value={`${scheduledHours.toFixed(1)}`} hint="Scheduled this month view" icon={Clock3} /><StatCard label="Tasks completed" value={String(completedThisWeek)} hint="This week" icon={CheckCircle2} /><StatCard label="Open tasks" value={String(open)} hint={`${overdue} overdue`} icon={TriangleAlert} /><StatCard label="Active projects" value={String(projectCount)} hint="Your workspace" icon={Zap} /></div><div className="mt-6 grid gap-6 lg:grid-cols-2"><Card className="p-6"><h2 className="mb-6 font-display text-lg font-semibold text-ink">Task completion this week</h2><div className="flex h-52 items-end justify-between gap-3">{trend.map((item) => <div key={item.label} className="flex flex-1 flex-col items-center gap-2"><span className="text-xs text-ink-faint">{item.value}</span><div className="flex h-full w-full items-end"><div className="w-full rounded-t-lg bg-gradient-to-t from-accent/40 to-accent transition-all" style={{ height: `${(item.value / maxTrend) * 100}%` }} /></div><span className="text-xs text-ink-faint">{item.label}</span></div>)}</div></Card><Card className="p-6"><h2 className="mb-6 flex items-center gap-2 font-display text-lg font-semibold text-ink"><BarChart3 size={17} className="text-accent" />Workspace health</h2><div className="space-y-5"><div><div className="mb-1.5 flex justify-between text-sm"><span className="text-ink-muted">Completion rate</span><span className="text-ink-faint">{tasks.length ? Math.round((tasks.filter((task) => task.status === 'done').length / tasks.length) * 100) : 0}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full rounded-full bg-accent" style={{ width: `${tasks.length ? (tasks.filter((task) => task.status === 'done').length / tasks.length) * 100 : 0}%` }} /></div></div><div className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4"><p className="text-sm text-ink">{overdue ? `${overdue} task${overdue === 1 ? '' : 's'} need attention.` : 'No overdue tasks.'}</p><p className="mt-1 text-xs leading-relaxed text-ink-faint">This view is calculated directly from your authenticated database records.</p></div></div></Card></div></div>;
+  return (
+    <div className="animate-fade-up">
+      <PageHeader title="Analytics" subtitle="How your time and energy are being spent." />
+
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard label="Focus hours" value="29.5" hint="This week" icon={Clock3} />
+        <StatCard label="Tasks completed" value="12" hint="Up 20% vs last week" icon={CheckCircle2} />
+        <StatCard label="Completion rate" value="90%" hint="Best week this month" icon={Zap} />
+        <StatCard label="Active streak" value="31 days" hint="Personal best" icon={BarChart3} />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card className="p-6">
+          <h2 className="mb-6 font-display text-lg font-semibold text-ink">Focus hours per day</h2>
+          <div className="flex h-52 items-end justify-between gap-3">
+            {weeklyFocus.map((d) => (
+              <div key={d.day} className="flex flex-1 flex-col items-center gap-2">
+                <div className="flex h-full w-full items-end">
+                  <div
+                    className="w-full rounded-t-lg bg-gradient-to-t from-accent/40 to-accent transition-all duration-500 hover:brightness-125"
+                    style={{ height: `${(d.hours / maxHours) * 100}%` }}
+                    title={`${d.hours} hours`}
+                  />
+                </div>
+                <span className="text-xs text-ink-faint">{d.day}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-6">
+          <h2 className="mb-6 font-display text-lg font-semibold text-ink">Task completion by week</h2>
+          <div className="space-y-5">
+            {completionByWeek.map((w) => (
+              <div key={w.label}>
+                <div className="mb-1.5 flex justify-between text-xs">
+                  <span className="text-ink-muted">{w.label}</span>
+                  <span className="text-ink-faint">{w.value}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-accent/50 to-accent transition-all duration-700"
+                    style={{ width: `${w.value}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-6 text-sm leading-relaxed text-ink-muted">
+            Your completion rate has improved steadily over the last month. Weeks with more
+            scheduled deep-work blocks consistently perform best.
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
 }

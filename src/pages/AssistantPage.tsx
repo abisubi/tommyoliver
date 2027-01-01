@@ -1,17 +1,113 @@
-import { useEffect, useState } from 'react';
-import { Bot, Send, ShieldCheck, Sparkles, User } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, Send, Sparkles, User } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { supabase } from '@/lib/supabase';
+import { sampleChat } from '@/data/samples';
 import type { ChatMessage } from '@/types';
 
-const suggestions = ['What should I focus on today?', 'Summarise my week', 'Create a plan for my next project'];
+const suggestions = [
+  'What should I focus on today?',
+  'Summarize my week',
+  'Break down my Mobile App MVP into next steps',
+];
 
 export function AssistantPage() {
-  const [messages, setMessages] = useState<ChatMessage[]>([]); const [conversationId, setConversationId] = useState<string | null>(null); const [input, setInput] = useState(''); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => { const load = async () => { const { data: chat } = await supabase.from('ai_chats').select('id').order('updated_at', { ascending: false }).limit(1).maybeSingle(); if (!chat) return; setConversationId(chat.id); const { data: rows } = await supabase.from('ai_conversations').select('id,role,content').eq('conversation_id', chat.id).order('created_at'); setMessages((rows ?? []).filter((row) => row.role !== 'system').map((row) => ({ id: row.id, role: row.role as ChatMessage['role'], text: row.content }))); }; void load(); }, []);
-  const ensureChat = async () => { if (conversationId) return conversationId; const { data, error } = await supabase.from('ai_chats').insert({ title: 'Tommy Oliver workspace chat' }).select('id').single(); if (error || !data) throw new Error(error?.message ?? 'Could not create conversation.'); setConversationId(data.id); return data.id; };
-  const send = async (text: string) => { const trimmed = text.trim(); if (!trimmed || busy) return; setBusy(true); setNotice(null); const userMessage: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text: trimmed }; setMessages((current) => [...current, userMessage]); try { const chatId = await ensureChat(); const { data: savedUser, error: saveError } = await supabase.from('ai_conversations').insert({ conversation_id: chatId, role: 'user', content: trimmed }).select('id').single(); if (saveError) throw new Error(saveError.message); const context = [...messages, userMessage].map((message) => ({ role: message.role, content: message.text })); const { data, error: functionError } = await supabase.functions.invoke('ai-assistant', { body: { messages: context } }); if (functionError) throw new Error(functionError.message); const answer = typeof data?.answer === 'string' ? data.answer : 'I could not produce an answer right now.'; const { data: savedAssistant } = await supabase.from('ai_conversations').insert({ conversation_id: chatId, role: 'assistant', content: answer }).select('id').single(); setMessages((current) => [...current, { id: savedAssistant?.id ?? `a-${Date.now()}`, role: 'assistant', text: answer }]); void savedUser; } catch (err) { const message = err instanceof Error ? err.message : 'The assistant is temporarily unavailable.'; setNotice(`${message} Your message is still visible here; try again after the server function is configured.`); setMessages((current) => [...current, { id: `a-${Date.now()}`, role: 'assistant', text: 'I’m temporarily unavailable. Please try again in a moment.' }]); } finally { setInput(''); setBusy(false); } };
-  return <div className="flex h-[calc(100vh-11rem)] animate-fade-up flex-col lg:h-[calc(100vh-10rem)]"><PageHeader title="AI Assistant" subtitle="Ask about your authorised projects, tasks, notes and plans." actions={<Badge tone="accent"><ShieldCheck size={12} />Secure text mode</Badge>} />{notice && <p className="mb-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">{notice}</p>}<Card className="flex min-h-0 flex-1 flex-col overflow-hidden"><div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">{messages.length === 0 && <div className="flex h-full flex-col items-center justify-center text-center"><span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/15 text-accent shadow-glow"><Sparkles size={24} /></span><h2 className="mt-4 font-display text-lg font-semibold text-ink">Your workspace assistant</h2><p className="mt-1 max-w-sm text-sm leading-relaxed text-ink-muted">Ask for priorities, summaries, project plans or answers grounded in your own records.</p></div>}{messages.map((msg) => <div key={msg.id} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}><span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${msg.role === 'user' ? 'bg-white/[0.08] text-ink-muted' : 'bg-accent/15 text-accent shadow-glow'}`}>{msg.role === 'user' ? <User size={15} /> : <Bot size={15} />}</span><div className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${msg.role === 'user' ? 'rounded-tr-sm bg-accent/15 text-ink' : 'rounded-tl-sm bg-white/[0.05] text-ink-muted'}`}>{msg.text}</div></div>)}</div><div className="border-t border-white/[0.06] p-4"><div className="mb-3 flex flex-wrap gap-2">{suggestions.map((suggestion) => <button key={suggestion} onClick={() => void send(suggestion)} className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-ink-muted hover:border-accent/30 hover:text-accent">{suggestion}</button>)}</div><form onSubmit={(event) => { event.preventDefault(); void send(input); }} className="flex items-center gap-3"><input value={input} onChange={(event) => setInput(event.target.value)} placeholder="Ask your assistant anything…" className="flex-1 rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none" /><button type="submit" disabled={busy} aria-label="Send message" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-navy-deep shadow-glow disabled:opacity-60"><Send size={17} /></button></form></div></Card></div>;
+  const [messages, setMessages] = useState<ChatMessage[]>(sampleChat);
+  const [input, setInput] = useState('');
+
+  const send = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setMessages((prev) => [
+      ...prev,
+      { id: `u${Date.now()}`, role: 'user', text: trimmed },
+      {
+        id: `a${Date.now()}`,
+        role: 'assistant',
+        text: 'The assistant is not connected yet — this is a preview of the interface. Once the AI integration is complete in a later phase, I will answer using your real tasks, projects and notes.',
+      },
+    ]);
+    setInput('');
+  };
+
+  return (
+    <div className="flex h-[calc(100vh-11rem)] animate-fade-up flex-col lg:h-[calc(100vh-10rem)]">
+      <PageHeader
+        title="AI Assistant"
+        subtitle="Ask anything about your projects, tasks and plans."
+        actions={
+          <Badge tone="accent">
+            <Sparkles size={12} />
+            Preview mode
+          </Badge>
+        }
+      />
+
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  msg.role === 'user'
+                    ? 'bg-white/[0.08] text-ink-muted'
+                    : 'bg-accent/15 text-accent shadow-glow'
+                }`}
+              >
+                {msg.role === 'user' ? <User size={15} /> : <Bot size={15} />}
+              </span>
+              <div
+                className={`max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  msg.role === 'user'
+                    ? 'rounded-tr-sm bg-accent/15 text-ink'
+                    : 'rounded-tl-sm bg-white/[0.05] text-ink-muted'
+                }`}
+              >
+                {msg.text}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="border-t border-white/[0.06] p-4">
+          <div className="mb-3 flex flex-wrap gap-2">
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                onClick={() => send(s)}
+                className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-ink-muted transition-colors duration-200 hover:border-accent/30 hover:text-accent"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(input);
+            }}
+            className="flex items-center gap-3"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask your assistant anything…"
+              className="flex-1 rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm text-ink placeholder:text-ink-faint focus:border-accent/40 focus:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label="Send message"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-navy-deep shadow-glow transition-all duration-200 hover:brightness-110 active:scale-95"
+            >
+              <Send size={17} />
+            </button>
+          </form>
+        </div>
+      </Card>
+    </div>
+  );
 }

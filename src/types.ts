@@ -9,7 +9,6 @@ export interface Project {
   progress: number;
   dueDate: string;
   taskCount: { done: number; total: number };
-  category?: string;
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low';
@@ -22,18 +21,6 @@ export interface Task {
   priority: TaskPriority;
   dueDate: string;
   tags: string[];
-  description?: string | null;
-  status?: 'todo' | 'in_progress' | 'done';
-  recurrenceRule?: string | null;
-  estimatedMinutes?: number;
-  subtasks?: Subtask[];
-}
-
-export interface Subtask {
-  id: string;
-  taskId: string;
-  title: string;
-  isDone: boolean;
 }
 
 export interface Note {
@@ -42,8 +29,6 @@ export interface Note {
   body: string;
   tag: string;
   updatedAt: string;
-  category?: string;
-  projectId?: string | null;
 }
 
 export interface Goal {
@@ -75,16 +60,6 @@ export interface CalendarEvent {
   month: string;
   time: string;
   kind: 'work' | 'personal' | 'health';
-}
-
-export interface TimeBlock {
-  id: string;
-  taskId?: string | null;
-  eventId?: string | null;
-  title: string;
-  blockDate: string;
-  startTime: string;
-  endTime: string;
 }
 
 export interface ActivityItem {
